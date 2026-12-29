@@ -1,5 +1,7 @@
 from aiogram import Bot, Dispatcher, types
 from aiogram.enums import ParseMode
+from aiogram.exceptions import TelegramBadRequest
+from func.answer_format import messages as split_answer
 from aiogram.filters.command import Command, CommandStart
 from aiogram.types import Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
@@ -1070,12 +1072,10 @@ async def handle_response(
                     "content": full_response_stripped
                 })
 
+        # Only the length: the answer itself does not belong in the server's log
         logging.info(
-            f"[Response]: "
-            f"'{full_response_stripped}' "
-            f"for "
-            f"{message.from_user.first_name} "
-            f"{message.from_user.last_name}"
+            f"[Response]: {len(full_response_stripped)} characters "
+            f"for {message.from_user.id}"
         )
 
         return True
@@ -1088,26 +1088,21 @@ async def handle_response(
 
 async def send_response(message, text):
 
-    if (
-        message.chat.id < 0
-        or
-        message.chat.id == message.from_user.id
-    ):
+    for shown, plain in split_answer(text):
 
-        await bot.send_message(
-            chat_id=message.chat.id,
-            text=text,
-            parse_mode=None
-        )
+        try:
+            await bot.send_message(
+                chat_id=message.chat.id,
+                text=shown,
+                parse_mode=ParseMode.HTML,
+            )
 
-    else:
-
-        await bot.edit_message_text(
-            chat_id=message.chat.id,
-            message_id=message.message_id,
-            text=text,
-            parse_mode=None
-        )
+        except TelegramBadRequest:
+            await bot.send_message(
+                chat_id=message.chat.id,
+                text=plain,
+                parse_mode=None,
+            )
 
 # -----------------------------------------------------------------------------
 # OLLAMA REQUEST
@@ -1183,7 +1178,7 @@ async def ollama_request(
 
         logging.info(
             f"[OllamaAPI]: Processing "
-            f"'{prompt}' "
+            f"{len(prompt or '')} characters "
             f"for "
             f"{message.from_user.first_name} "
             f"{message.from_user.last_name}"
