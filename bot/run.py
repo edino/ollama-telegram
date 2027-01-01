@@ -87,6 +87,7 @@ commands = [
 # -----------------------------------------------------------------------------
 
 ACTIVE_CHATS = {}
+NEWS_SHOWN = {}  # the last news list of each user
 ACTIVE_CHATS_LOCK = contextLock()
 
 modelname = os.getenv("INITMODEL")
@@ -722,6 +723,8 @@ async def handle_message(message: types.Message):
 
             query = effective_user_prompt = user_text[7:].strip()
 
+            headline = ""
+
             if not query:
 
                 await message.answer(
@@ -737,11 +740,21 @@ async def handle_message(message: types.Message):
                 "typing"
             )
 
-            query = await web_search.decide(
-                user_text.replace(mention or "", "").strip(),
+            asked = user_text.replace(mention or "", "").strip()
+
+            headline = web_search.follow_up(
+                asked,
+                NEWS_SHOWN.get(message.from_user.id, [])
+            )
+
+            query = headline or await web_search.decide(
+                asked,
                 modelname,
                 f"http://{ollama_base_url}:{ollama_port}"
             )
+
+            if headline:
+                effective_user_prompt = f"{asked} ({headline})"
 
         if query:
 
@@ -751,11 +764,13 @@ async def handle_message(message: types.Message):
                 parse_mode=None
             )
 
-            results, news = await web_search.search(query)
+            results, news = await web_search.search(query, False if headline else None)
 
             if results and news:
 
                 found = web_search.headlines(results)
+
+                NEWS_SHOWN[message.from_user.id] = results
 
                 await send_response(
                     message,

@@ -38,6 +38,14 @@ def rules(text):
     return True if NEEDS.search(text) else None
 
 
+
+def follow_up(text, shown):
+    """"Tell me more about number 3" after a news list: the headline it means, else ""."""
+    number = re.search(r"(?:\bnumber|\bn[úu]mero|\bitem|\bn[ºo°.]|#|\bnot[íi]cia|\bnews|\b(?:about|sobre)(?: a| o| the)?) ?(\d{1,2})\b(?!\s*\w+\s+\w+\s+\w+)", text, re.I)
+    n = int(number[1]) if number and len(text) < 90 else 0
+    return shown[n - 1][0] if 0 < n <= len(shown) else ""
+
+
 def belongs(query, text):
     """Does the model's search share a real word with the question?"""
     words = lambda s: {w for w in re.findall(r"\w{4,}", s.lower())}
@@ -90,9 +98,9 @@ async def decide(text, model, ollama):
         return ""
 
 
-async def search(query):
+async def search(query, news=None):
     """[(title, link, age, text)], newest news first when news is asked for. Empty when nothing was found or the search is down."""
-    news = bool(NEWS.search(query))
+    news = bool(NEWS.search(query)) if news is None else news
     language = "pt-PT" if PORTUGUESE.search(query) else "en"
     asked = [{"q": query[:200], "categories": "general"}]
     if news:
