@@ -1,6 +1,7 @@
 """Web search for every model: decides whether a question needs it, asks SearXNG, and prepares the results for the model.
 Rules decide first; only when they are silent the model is asked, and its words count only when they belong to the question
 (the smallest model proposed "Madrid news" for "good morning")."""
+import asyncio
 import datetime
 import json
 import logging
@@ -63,7 +64,7 @@ def how_many(text):
 
 def best(results, query, count):
     """The same story from three newspapers counts once; headlines that name the place come first."""
-    words = lambda t: {w for w in re.findall(r"\w{4,}", t.lower())}
+    words = lambda t: set(re.findall(r"\w{4,}", t.lower())) - {name}  # the place itself is in every headline
     place = PORTUGAL.search(query)
     name = IN_PORTUGUESE.get(place[1].lower(), place[1]).lower() if place else ""
     kept = []
@@ -130,16 +131,23 @@ async def search(query, news=None):
     count = how_many(query) if news else 10
     asked = [{"q": query[:200], "categories": "general"}]
     if news:
-        asked = [{"q": q, "categories": "news", "time_range": t} for t in (("day", "week") if TODAY.search(query) else ("week",)) for q in news_words(query)] + asked
+        asked = [{"q": q, "categories": "news", "time_range": t} for t in (("day", "week") if TODAY.search(query) else ("week",)) for q in news_words(query)]
+        asked += [{**asked[0], "again": True}, {"q": query[:200], "categories": "general"}]
     found = {}
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=25)) as session:
         for a in asked:
             if found and (a["categories"] == "general" or len(best(found.values(), query, count)) == count):
                 break
+            if a.pop("again", False):
+                if found:
+                    continue
+                await asyncio.sleep(2)  # the news source was silent for a moment (seen 2027-01-01): once more before pages without news
             try:
                 async with session.get(SEARXNG_URL, params={"format": "json", "language": language, **a}) as response:
                     response.raise_for_status()
                     for r in (await response.json())["results"][:10]:
+                        if news and a["categories"] == "general" and not NEWS.search(r["title"]):
+                            continue  # shops and sign-in pages are no news
                         age = " ".join(str(r.get("metadata") or (r.get("publishedDate") or "")[:10]).split())
                         found.setdefault(r["title"][:50], (r["title"], r["url"], age, " ".join((r.get("content") or "").split())[:300]))
             except Exception as error:
