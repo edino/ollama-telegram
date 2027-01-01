@@ -753,8 +753,32 @@ async def handle_message(message: types.Message):
 
             results, news = await web_search.search(query)
 
+            if results and news:
+
+                found = web_search.headlines(results)
+
+                await send_response(
+                    message,
+                    found
+                )
+
+                # Kept in the conversation, so that "tell me more about 3" works
+                async with ACTIVE_CHATS_LOCK:
+
+                    chat = ACTIVE_CHATS.setdefault(
+                        message.from_user.id,
+                        {"model": modelname, "messages": [], "stream": True}
+                    )
+
+                    chat["messages"] += [
+                        {"role": "user", "content": query, "images": []},
+                        {"role": "assistant", "content": found}
+                    ]
+
+                return
+
             if results:
-                system_instruction = web_search.prepare(results, news)
+                system_instruction = web_search.prepare(results)
             else:
                 await bot.send_message(
                     message.chat.id,
