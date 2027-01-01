@@ -108,12 +108,14 @@ async def generate(payload: dict, modelname: str, prompt: str):
         ollama_payload = {
             "model": modelname,
             "messages": payload.get("messages", []),
-            "stream": payload.get("stream", True)
+            "stream": payload.get("stream", True),
+            "think": False  # answer at once: thinking first takes minutes on a small server
         }
 
         try:
             logging.info(f"Sending request to Ollama API: {url}")
-            logging.info(f"Payload: {json.dumps(ollama_payload, indent=2)}")
+            # Never the texts: private conversations do not belong in the server's log
+            logging.info(f"Model {payload.get('model')}, {len(payload.get('messages', []))} messages")
 
             async with session.post(url, json=ollama_payload) as response:
                 if response.status != 200:
