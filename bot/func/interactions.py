@@ -108,7 +108,8 @@ async def generate(payload: dict, modelname: str, prompt: str):
         ollama_payload = {
             "model": modelname,
             "messages": payload.get("messages", []),
-            "stream": payload.get("stream", True)
+            "stream": payload.get("stream", True),
+            "think": False  # answer at once: thinking first takes minutes on a small server
         }
 
         try:
