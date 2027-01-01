@@ -1236,7 +1236,8 @@ async def main():
 
     init_db()
 
-    allowed_ids = load_allowed_ids_from_db()
+    # The people from ADMIN_IDS and USER_IDS too: with the database alone /reset and /history answered nobody
+    allowed_ids = sorted({*admin_ids, *allowed_ids, *load_allowed_ids_from_db()})
 
     logging.info(
         f"Loaded allowed_ids: {allowed_ids}"
