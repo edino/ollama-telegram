@@ -171,7 +171,7 @@ def remove_user_from_db(user_id):
     conn.commit()
     conn.close()
     if removed:
-        allowed_ids = [id for id in allowed_ids if id != user_id]
+        allowed_ids[:] = [id for id in allowed_ids if id != user_id]  # the same list everywhere, so no new one
     return removed
 
 def perms_allowed(func):

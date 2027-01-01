@@ -1,7 +1,7 @@
 from aiogram import Bot, Dispatcher, types
 from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramBadRequest
-from func.answer_format import messages as split_answer
+from func.answer_format import LIMIT, messages as split_answer
 from aiogram.filters.command import Command, CommandStart
 from aiogram.types import Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
@@ -247,7 +247,15 @@ async def command_reset_handler(message: Message) -> None:
 async def command_get_context_handler(message: Message) -> None:
     if message.from_user.id in allowed_ids:
 
-        if message.from_user.id in ACTIVE_CHATS:
+        # What someone said in private is not for a group to read
+        if message.chat.type != "private":
+
+            await bot.send_message(
+                chat_id=message.chat.id,
+                text="Send me /history in a private chat.",
+            )
+
+        elif ACTIVE_CHATS.get(message.from_user.id, {}).get("messages"):
 
             messages = ACTIVE_CHATS.get(
                 message.from_user.id
@@ -261,11 +269,22 @@ async def command_get_context_handler(message: Message) -> None:
                     f"{msg['content']}\n"
                 )
 
-            await bot.send_message(
-                chat_id=message.chat.id,
-                text=context,
-                parse_mode=None,
-            )
+            # Telegram takes 4096 characters at most: cut at a line end or a space where there is one
+            while context.strip():
+
+                cut = len(context)
+
+                if cut > LIMIT:
+                    cut = max(context.rfind("\n", 0, LIMIT), context.rfind(" ", 0, LIMIT))
+                    cut = cut if cut > LIMIT // 2 else LIMIT
+
+                await bot.send_message(
+                    chat_id=message.chat.id,
+                    text=context[:cut],
+                    parse_mode=None,
+                )
+
+                context = context[cut:]
 
         else:
             await bot.send_message(

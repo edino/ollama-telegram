@@ -11,12 +11,25 @@ assert not bad, bad
 assert rules("Querida mãe, hoje escrevo para contar as notícias. " * 8) is False
 assert not belongs("Madrid news", "Olá, bom dia!") and not belongs("resultado jogo FC Porto", "What is 17 times 23?") and not belongs("query1", "Vai chover?")
 assert belongs("black holes", "Tell me about black holes")
-assert news_words("What are the top 3 news in Lisbon today?") == ["Lisboa notícias hoje", "Lisboa"]
+assert news_words("What are the top 3 news in Lisbon today?") == ["news Lisbon", "Lisbon"], news_words("What are the top 3 news in Lisbon today?")
+assert news_words("Quais são as notícias de hoje em Lisbon?") == ["Lisboa notícias hoje", "Lisboa"]
+assert news_words("notícias de Porto Rico") == ["notícias Porto Rico", "Porto Rico"]
+assert news_words("What are the main news in Madrid?") == ["news Madrid", "Madrid"], news_words("What are the main news in Madrid?")
+for q in ("news in Porto Rico", "news in Porto Alegre"): assert news_words(q)[0] == "news " + q[8:], news_words(q)
 assert news_words("latest news from Madrid") == ["news Madrid", "Madrid"]
 for q, n in (("What are the top 3 news in Lisbon today?", 3), ("Me dê as top10 News hoje", 10), ("dá-me 5 notícias de hoje", 5), ("news of 2027", 10), ("top 99 news", 10), ("top 0 news", 1)): assert how_many(q) == n, q
 N = [("Arsenal beats Chelsea", "u", "", ""), ("Lisboa. BE exige a Moedas proteção para idoso cego", "u", "", ""), ("BE em Lisboa exige a Moedas proteção para idoso cego", "u", "", ""), ("Novo ano no Terreiro do Paço", "u", "", "Lisboa recebeu"), ("Greve na Câmara de Lisboa termina", "u", "", "")]
 assert [x[0][:6] for x in best(N, "top 3 news in Lisbon", 3)] == ["Lisboa", "Greve ", "Novo a"], best(N, "top 3 news in Lisbon", 3)
 assert best([], "news Lisbon", 3) == [] and len(best(N, "news", 10)) == 4
+T = lambda *titles: [(t, "u", "", "") for t in titles]
+# Different stories that share a word or two stay
+for titles in (("Greve no metro de Lisboa", "Greve na TAP em Lisboa"), ("Greve no metro de Lisboa", "Greve no metro do Porto"), ("Fire in Lisbon", "Fire closes Lisbon museum")):
+    assert len(best(T(*titles), "news", 10)) == 2, titles
+assert not best(T("Arsenal beats Chelsea"), "news in Lisbon", 3)
+assert not best(T("Arsenal beats Chelsea"), "Me dê as top10 News hoje em LIsboa, Portugal.", 3)
+assert [x[0] for x in best(T("Arsenal beats Chelsea", "Jellyfin 11 is out"), "news about Jellyfin", 3)] == ["Jellyfin 11 is out"]
+assert [x[0] for x in best(T("Metro strike in Paris", "Lisbon opens a park", "Lisbon metro strike ends"), "news about the strike in Lisbon", 3)] == ["Lisbon metro strike ends"]
+for q in ("sports news", "main news in the world", "news about Portugal"): assert len(best(T("Arsenal beats Chelsea", "Governo aprova lei"), q, 5)) == 2, q
 assert news_words("Me dê as top10 News hoje em LIsboa, Portugal.") == ["LIsboa Portugal notícias hoje", "LIsboa Portugal"], news_words("Me dê as top10 News hoje em LIsboa, Portugal.")
 R = [("A", "https://a", "1 h", "x"), ("B", "https://b", "", "y"), ("C", "https://c", "", "z"), ("D", "https://d", "", "w")]
 assert sources(R, "so [2], and [4, 9]") == "[2] https://b\n[4] https://d" and sources(R, "nothing").count("\n") == 2

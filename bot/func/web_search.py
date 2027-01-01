@@ -19,11 +19,23 @@ NEEDS = re.compile(
 NEVER = re.compile(r"^\s*(ol[áa]|oi|hi|hello|hey|bom dia|boa (tarde|noite)|good (morning|evening)|obrigad[oa]|thanks?|thank you|tudo bem)\b[^?]{0,25}\??\s*$"
                    r"|^\s*(traduz\w*|translate|reescreve|rewrite|resume|resumo|summari[sz]e|corrige|correct|escrev[ea]\w*|write|conta (uma|me)|tell me a (joke|story))\b|^[\s\d+\-*/x×().,=?]+$", re.I)
 FILLER = re.compile(r"\b(top ?\d*|me d[êe]|give me|quais s[ãa]o|as|os|the|hoje|today'?s?|agora|principais|[úu]ltimas|latest|not[íi]cias?|news|headlines?|manchetes?"
-                    r"|em|in|no|na|nos|nas|de|do|da|of|from|for|about|sobre|any|there|are|what|is|h[áa]|\d+)\b|[.,?!]", re.I)
+                    r"|em|in|no|na|nos|nas|de|do|da|of|from|for|about|sobre|any|there|are|what|is|h[áa]|main|biggest|principal|\d+)\b|[.,?!]", re.I)
 PORTUGUESE = re.compile(r"[ãõçáéíóúâêô]|\b(de|em|hoje|qual|quem|para|uma?)\b", re.I)
-# News about Portugal is written in Portuguese: in English "Lisbon" found one real hit and football (2027-01-01)
-PORTUGAL = re.compile(r"\b(lisbo[na]|o?porto|portugal|portuguese|braga|coimbra|aveiro|[ée]vora|set[úu]bal|sintra|cascais|almada|algarve|faro|madeira|azores|a[çc]ores)\b", re.I)
+# News about Portugal asked in Portuguese is searched with the Portuguese names. "Porto Rico" and the Brazilian Porto's are elsewhere
+PORTUGAL = re.compile(r"\b(lisbo[na]|o?porto(?![ -](?:ric[oa]|alegre|velho|novo|seguro)\b)|portugal|portuguese|braga|coimbra|aveiro|[ée]vora|set[úu]bal|sintra|cascais|almada|algarve|faro|madeira|azores|a[çc]ores)\b", re.I)
 IN_PORTUGUESE = {"lisbon": "Lisboa", "oporto": "Porto", "azores": "Açores", "portuguese": "Portugal"}
+# The same city under its two names, for finding it in a headline
+SAME = ({"lisbon", "lisboa"}, {"porto", "oporto"}, {"azores", "açores"})
+# Which language is asked for: "news" alone says English, these say Portuguese even next to it ("as top10 News hoje")
+ASKED_IN_PORTUGUESE = re.compile(r"not[íi]cias?|manchetes?|\b(me d[êe]|hoje|quais|qual|quem|em|sobre|h[áa]|(?-i:são))\b", re.I)
+# A headline in Portuguese. Only words and letters that English headlines do not have
+PORTUGUESE_HEADLINE = re.compile(r"\b(?i:em|na|nas|ao|não|após|para|uma|pel[oa]s?|mais|sobre|já|ano|hoje|greve|governo|câmara|lisboa)\b|\b[a-zà-ÿ]*[ãõ]")
+# Words of a question that say nothing about its subject, so headlines need not have them
+GENERIC = set("""me tell show please can you give some any the a an and or of to is it i now new right today tonight this that week month year
+    big important recent current happening going on with for by at world sports sport tech technology economy business politics local national international
+    um uma e ou o que com para por dá diz mostra mundo desporto tecnologia economia política semana mês ano este esta novas novidades""".split())
+# Pages of a story have a date, a long number or a long name in their address; a front page has none of these
+STORY = re.compile(r"/20\d\d[/-]?\d\d|\d{5,}|/[^/?]*(?:[^/?_-]+[_-]){3}[^/?_-]+[^/]*/?$")
 TODAY = re.compile(r"\b(today|tonight|hoje|agora|right now)\b", re.I)
 ASK = """Today is %s. Write the web search for the last question, as JSON.
 Questions about facts, news, weather, prices, people, places, products or versions need a search. Greetings, thanks, maths, translations, rewriting a text and jokes do not.
@@ -62,26 +74,53 @@ def how_many(text):
     return max(1, min(10, int(n[1] or n[2]))) if n else 10
 
 
+def portuguese(text):
+    """Is the question in Portuguese?"""
+    if ASKED_IN_PORTUGUESE.search(text):
+        return True
+    return not NEWS.search(text) and bool(PORTUGUESE.search(text))
+
+
+def on_topic(results, query):
+    """Without the football in the news about something else. A city of Portugal must be named, and then nothing else counts.
+    Other subjects are preferred: when no headline names them, all stay ("sports news" has no headline with "sports")."""
+    text = lambda r: f"{r[0]} {r[3]}".lower()
+    has = lambda r, words: any(re.search(r"\b" + re.escape(w[:-1] if len(w) > 4 else w) + (r"\b" if len(w) < 4 else ""), text(r)) for w in words)
+    places = {p.lower() for p in PORTUGAL.findall(query)}
+    country = places & {"portugal", "portuguese"}
+    cities = places - country
+    for group in SAME:
+        if cities & group:
+            cities |= group
+    subject = set(re.findall(r"\w{2,}", FILLER.sub(" ", query).lower())) - GENERIC - cities - country
+    if cities:
+        results = [r for r in results if has(r, cities)]
+    return ([r for r in results if has(r, subject)] or list(results)), cities
+
+
 def best(results, query, count):
-    """The same story from three newspapers counts once; headlines that name the place come first."""
-    words = lambda t: set(re.findall(r"\w{4,}", t.lower())) - {name}  # the place itself is in every headline
-    place = PORTUGAL.search(query)
-    name = IN_PORTUGUESE.get(place[1].lower(), place[1]).lower() if place else ""
+    """On the subject, and the same story from three newspapers counts once; headlines that name the place come first."""
+    results, cities = on_topic(results, query)
+    # the place itself and small words are in many headlines
+    words = lambda t: set(re.findall(r"\w{4,}", t.lower())) - cities - {"para", "como", "mais", "sobre", "após", "with", "from", "over", "after"}
+    named = lambda t: any(c in t.lower() for c in cities)
     kept = []
-    for r in sorted(results, key=lambda r: 0 if name in r[0].lower() else 1 if name in r[3].lower() else 2):
+    for r in sorted(results, key=lambda r: 0 if named(r[0]) else 1 if named(r[3]) else 2):
         w = words(r[0])
-        if all(len(w & words(k[0])) < 0.5 * max(1, min(len(w), len(words(k[0])))) for k in kept):
+        # The same story: the same words, or at least three of them and most of the shorter headline
+        if all(w != words(k[0]) and not (len(w & words(k[0])) >= max(3, 0.6 * min(len(w), len(words(k[0]))))) for k in kept):
             kept.append(r)
     return kept[:count]
 
 
 def news_words(text):
     words = " ".join(FILLER.sub(" ", text).split())[:200]
+    if not portuguese(text):
+        return [q for q in dict.fromkeys((("news " + words).strip(), words)) if q]
     if PORTUGAL.search(text):
         words = PORTUGAL.sub(lambda m: IN_PORTUGUESE.get(m[0].lower(), m[0]), words)
         return [words + " notícias hoje", words]
-    first = ("notícias " if PORTUGUESE.search(text) else "news ") + words
-    return [q for q in dict.fromkeys((first.strip(), words)) if q]
+    return [q for q in dict.fromkeys((("notícias " + words).strip(), words)) if q]
 
 
 def prepare(results):
@@ -127,16 +166,19 @@ async def decide(text, model, ollama):
 async def search(query, news=None):
     """[(title, link, age, text)], newest news first when news is asked for. Empty when nothing was found or the search is down."""
     news = bool(NEWS.search(query)) if news is None else news
-    language = "pt-PT" if PORTUGUESE.search(query) or (news and PORTUGAL.search(query)) else "en"
+    language = "pt-PT" if portuguese(query) else "en"
+    english = news and language == "en"
     count = how_many(query) if news else 10
     asked = [{"q": query[:200], "categories": "general"}]
     if news:
         asked = [{"q": q, "categories": "news", "time_range": t} for t in (("day", "week") if TODAY.search(query) else ("week",)) for q in news_words(query)]
         asked += [{**asked[0], "again": True}, {"q": query[:200], "categories": "general"}]
     found = {}
+    # News is shown word for word, so an English question gets English headlines only
+    usable = lambda: best([r for r in found.values() if not (english and PORTUGUESE_HEADLINE.search(r[0]))], query, count)
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=25)) as session:
         for a in asked:
-            if found and (a["categories"] == "general" or len(best(found.values(), query, count)) == count):
+            if news and len(usable()) >= (1 if a["categories"] == "general" else count) or not news and found:
                 break
             if a.pop("again", False):
                 if found:
@@ -146,10 +188,16 @@ async def search(query, news=None):
                 async with session.get(SEARXNG_URL, params={"format": "json", "language": language, **a}) as response:
                     response.raise_for_status()
                     for r in (await response.json())["results"][:10]:
-                        if news and a["categories"] == "general" and not NEWS.search(r["title"]):
-                            continue  # shops and sign-in pages are no news
+                        if news and a["categories"] == "general" and not STORY.search(r["url"]):
+                            continue  # shops, sign-in pages and front pages are no news
                         age = " ".join(str(r.get("metadata") or (r.get("publishedDate") or "")[:10]).split())
-                        found.setdefault(r["title"][:50], (r["title"], r["url"], age, " ".join((r.get("content") or "").split())[:300]))
+                        found.setdefault(r["title"].lower(), (r["title"], r["url"], age, " ".join((r.get("content") or "").split())[:300]))
             except Exception as error:
                 logging.warning("SearXNG does not answer: %s", type(error).__name__)  # not the address: it holds the question
-    return (best(found.values(), query, count) if news else list(found.values())[:10]), news
+    if not news:
+        return list(found.values())[:10], news
+    headlines_found = usable()
+    if headlines_found or not english:
+        return headlines_found, news
+    rest = best(found.values(), query, count)  # only Portuguese ones: not as a list, the model answers in English from them
+    return rest, not rest
