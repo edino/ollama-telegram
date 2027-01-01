@@ -5,6 +5,7 @@ from func.answer_format import messages as split_answer
 from aiogram.filters.command import Command, CommandStart
 from aiogram.types import Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
+import func.interactions
 from func.interactions import *
 from func import web_search
 
@@ -32,6 +33,20 @@ logging.basicConfig(
 
 bot = Bot(token=token)
 dp = Dispatcher()
+
+
+@dp.update.outer_middleware()
+async def only_allowed(handler, event, data):
+    """One door for everything: commands and buttons had no check of their own, so anyone could pull or delete models."""
+    user, chat = data.get("event_from_user"), data.get("event_chat")
+    known = func.interactions.admin_ids + func.interactions.allowed_ids  # ADMIN_IDS and USER_IDS, never who registered himself
+    if user and (user.id in known or (allow_all_users_in_groups and event.message and chat.type in ("group", "supergroup")
+                                      and not (event.message.text or event.message.caption or "").lstrip().startswith("/"))):
+        return await handler(event, data)
+    if event.callback_query:
+        await event.callback_query.answer("Access Denied")
+    elif event.message and chat.type == "private":
+        await event.message.answer("Access Denied")
 
 start_kb = InlineKeyboardBuilder()
 settings_kb = InlineKeyboardBuilder()
