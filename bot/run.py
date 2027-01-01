@@ -41,7 +41,7 @@ async def only_allowed(handler, event, data):
     user, chat = data.get("event_from_user"), data.get("event_chat")
     known = func.interactions.admin_ids + func.interactions.allowed_ids  # ADMIN_IDS and USER_IDS, never who registered himself
     if user and (user.id in known or (allow_all_users_in_groups and event.message and chat.type in ("group", "supergroup")
-                                      and not (event.message.text or "").startswith("/"))):
+                                      and not (event.message.text or event.message.caption or "").lstrip().startswith("/"))):
         return await handler(event, data)
     if event.callback_query:
         await event.callback_query.answer("Access Denied")
