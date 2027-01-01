@@ -24,12 +24,17 @@ PORTUGUESE = re.compile(r"[ãõçáéíóúâêô]|\b(de|em|hoje|qual|quem|para|
 # News about Portugal asked in Portuguese is searched with the Portuguese names. "Porto Rico" and the Brazilian Porto's are elsewhere
 PORTUGAL = re.compile(r"\b(lisbo[na]|o?porto(?![ -](?:ric[oa]|alegre|velho|novo|seguro)\b)|portugal|portuguese|braga|coimbra|aveiro|[ée]vora|set[úu]bal|sintra|cascais|almada|algarve|faro|madeira|azores|a[çc]ores)\b", re.I)
 IN_PORTUGUESE = {"lisbon": "Lisboa", "oporto": "Porto", "azores": "Açores", "portuguese": "Portugal"}
+# Topics often asked about, for the Portuguese search of an English question
+TOPICS = {"sports": "desporto", "sport": "desporto", "football": "futebol", "politics": "política", "economy": "economia", "business": "economia",
+          "technology": "tecnologia", "tech": "tecnologia", "strike": "greve", "weather": "tempo", "fire": "incêndio", "fires": "incêndios"}
 # The same city under its two names, for finding it in a headline
 SAME = ({"lisbon", "lisboa"}, {"porto", "oporto"}, {"azores", "açores"})
 # Which language is asked for: "news" alone says English, these say Portuguese even next to it ("as top10 News hoje")
 ASKED_IN_PORTUGUESE = re.compile(r"not[íi]cias?|manchetes?|\b(me d[êe]|hoje|quais|qual|quem|em|sobre|h[áa]|(?-i:são))\b", re.I)
 # A headline in Portuguese. Only words and letters that English headlines do not have
 PORTUGUESE_HEADLINE = re.compile(r"\b(?i:em|na|nas|ao|não|após|para|uma|pel[oa]s?|mais|sobre|já|ano|hoje|greve|governo|câmara|lisboa)\b|\b[a-zà-ÿ]*[ãõ]")
+# A headline in Spanish. Small words only in lower case ("Los Angeles", "El Salvador"), or an article and a lower case word at the start
+SPANISH_HEADLINE = re.compile(r"[¿¡]|\b(?:el|los|las|del|y|un|una|tras|según|hoy|pero|más)\b|\b[a-zà-ÿ]+ción\b|^(?:El|La|Los|Las) (?:[a-zà-ÿ]|Oporto\b)|^El Porto\b")
 # Words of a question that say nothing about its subject, so headlines need not have them
 GENERIC = set("""me tell show please can you give some any the a an and or of to is it i now new right today tonight this that week month year
     big important recent current happening going on with for by at world sports sport tech technology economy business politics local national international
@@ -115,9 +120,13 @@ def best(results, query, count):
 
 def news_words(text):
     words = " ".join(FILLER.sub(" ", text).split())[:200]
-    if not portuguese(text):
+    asked_in_english = not portuguese(text)
+    if asked_in_english and not PORTUGAL.search(text):
         return [q for q in dict.fromkeys((("news " + words).strip(), words)) if q]
     if PORTUGAL.search(text):
+        if asked_in_english:  # English searches for Portugal found old and foreign stories, or nothing (seen 2027-01-01)
+            plain = (re.sub(r"['’]s$", "", w) for w in words.split())
+            words = " ".join(TOPICS.get(w.lower(), w) for w in plain if w and (w.lower() in TOPICS or w.lower() not in GENERIC | {"what", "whats"}))
         words = PORTUGAL.sub(lambda m: IN_PORTUGUESE.get(m[0].lower(), m[0]), words)
         return [words + " notícias hoje", words]
     return [q for q in dict.fromkeys((("notícias " + words).strip(), words)) if q]
@@ -166,7 +175,9 @@ async def decide(text, model, ollama):
 async def search(query, news=None):
     """[(title, link, age, text)], newest news first when news is asked for. Empty when nothing was found or the search is down."""
     news = bool(NEWS.search(query)) if news is None else news
-    language = "pt-PT" if portuguese(query) else "en"
+    # News about Portugal is searched, filtered and shown in Portuguese, also when asked in English
+    local = portuguese(query) or news and bool(PORTUGAL.search(query))
+    language = "pt-PT" if local else "en"
     english = news and language == "en"
     count = how_many(query) if news else 10
     asked = [{"q": query[:200], "categories": "general"}]
@@ -174,8 +185,10 @@ async def search(query, news=None):
         asked = [{"q": q, "categories": "news", "time_range": t} for t in (("day", "week") if TODAY.search(query) else ("week",)) for q in news_words(query)]
         asked += [{**asked[0], "again": True}, {"q": query[:200], "categories": "general"}]
     found = {}
-    # News is shown word for word, so an English question gets English headlines only
-    usable = lambda: best([r for r in found.values() if not (english and PORTUGUESE_HEADLINE.search(r[0]))], query, count)
+    ranking = news_words(query)[0] if news and local else query  # Portuguese headlines have the Portuguese words
+    # News is shown word for word: no Spanish headlines, and an English question about elsewhere gets English ones only
+    readable = lambda: [r for r in found.values() if not SPANISH_HEADLINE.search(r[0])]
+    usable = lambda: best([r for r in readable() if not (english and PORTUGUESE_HEADLINE.search(r[0]))], ranking, count)
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=25)) as session:
         for a in asked:
             if news and len(usable()) >= (1 if a["categories"] == "general" else count) or not news and found:
@@ -199,5 +212,5 @@ async def search(query, news=None):
     headlines_found = usable()
     if headlines_found or not english:
         return headlines_found, news
-    rest = best(found.values(), query, count)  # only Portuguese ones: not as a list, the model answers in English from them
+    rest = best(readable(), ranking, count)  # only Portuguese ones: not as a list, the model answers in English from them
     return rest, not rest

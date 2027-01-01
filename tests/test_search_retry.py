@@ -28,10 +28,17 @@ async def main():
         assert news and sorted(found) == sorted(PT) and asked[-1] == ("news", "pt-PT"), (quiet, asked, found)
     assert await ask(question, [], quiet=99) == ([STORY[0]], True), asked  # no front pages from the general search
     assert await ask(question, [], FRONT) == ([], True)
-    found, news = await ask("top 3 news in Lisbon today", PT + EN)
+    # Asked in English about Portugal: searched and shown in Portuguese, without the Spanish ones
+    spanish = "El Oporto ficha a un delantero"
+    for q in ("top 3 news in Lisbon today", "Top 5 news in Portugal today"):
+        found, news = await ask(q, PT + [spanish])
+        assert news and sorted(found) == sorted(PT) and {l for _, l in asked} == {"pt-PT"}, (asked, found)
+    # Other English questions stay English
+    EN, PT = ["Madrid opens the year", "Metro strike in Madrid", "Toledo bridge closes in Madrid"], ["Madrid abre o ano", "Greve no metro de Madrid"]
+    found, news = await ask("top 3 news in Madrid today", PT + EN + ["El metro de Madrid cierra"])
     assert news and sorted(found) == sorted(EN) and {l for _, l in asked} == {"en"}, (asked, found)
     # Only Portuguese headlines for an English question: not shown word for word, the model answers in English from them
-    found, news = await ask("top 2 news in Lisbon today", PT, [])
+    found, news = await ask("top 2 news in Madrid today", PT + ["El metro de Madrid cierra"], [])
     assert not news and sorted(found) == sorted(PT), (news, found)
     await runner.cleanup(); print("all good")
 asyncio.run(main())

@@ -11,7 +11,10 @@ assert not bad, bad
 assert rules("Querida mãe, hoje escrevo para contar as notícias. " * 8) is False
 assert not belongs("Madrid news", "Olá, bom dia!") and not belongs("resultado jogo FC Porto", "What is 17 times 23?") and not belongs("query1", "Vai chover?")
 assert belongs("black holes", "Tell me about black holes")
-assert news_words("What are the top 3 news in Lisbon today?") == ["news Lisbon", "Lisbon"], news_words("What are the top 3 news in Lisbon today?")
+# News about Portugal asked in English is searched in Portuguese
+for q, w in (("What are the top 3 news in Lisbon today?", "Lisboa"), ("Top 5 news in Portugal today", "Portugal"), ("What's happening in the news in Oporto right now?", "Porto"),
+             ("sports news in Lisbon", "desporto Lisboa"), ("news about the strike in Lisbon", "greve Lisboa")):
+    assert news_words(q) == [w + " notícias hoje", w], (q, news_words(q))
 assert news_words("Quais são as notícias de hoje em Lisbon?") == ["Lisboa notícias hoje", "Lisboa"]
 assert news_words("notícias de Porto Rico") == ["notícias Porto Rico", "Porto Rico"]
 assert news_words("What are the main news in Madrid?") == ["news Madrid", "Madrid"], news_words("What are the main news in Madrid?")
@@ -38,4 +41,9 @@ assert headlines([("A [x] died", "https://a/(1)", "1 h", "c")]) == "1. [A x died
 for q in ("Tell me more about number 2", "Fala mais sobre a 2", "mais sobre a notícia 2", "more about #2"): assert follow_up(q, R) == "B", q
 for q in ("Tell me more about number 9", "What happened in 2026?", "Tell me about 2 cats in a box", "Olá"): assert not follow_up(q, R), q
 assert not follow_up("Tell me more about number 2", [])
+from func.web_search import SPANISH_HEADLINE
+for t in ("El Porto ficha a un delantero", "El Oporto cae en la Champions y se despide", "La selección de Portugal gana", "Los incendios del norte de Portugal", "¿Quién es el nuevo técnico?"):
+    assert SPANISH_HEADLINE.search(t), t
+for t in ("Porto vence o Sporting em casa", "Greve no metro de Lisboa", "El Salvador opens embassy in Lisbon", "Los Angeles mayor visits Porto", "La Liga club signs Portugal star", "Câmara de Lisboa aprova orçamento"):
+    assert not SPANISH_HEADLINE.search(t), t
 print("all good")
