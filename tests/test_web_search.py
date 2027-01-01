@@ -8,6 +8,7 @@ NO = ["Olá, bom dia!", "Oi", "Obrigado!", "17 x 23 = ?", "Traduz para inglês: 
 ASK = ["Tell me about black holes", "Me dá uma receita de bolo de cenoura"]
 bad = [q for q in YES if rules(q) is not True] + [q for q in NO if rules(q) is not False] + [q for q in ASK if rules(q) is not None]
 assert not bad, bad
+assert rules("Querida mãe, hoje escrevo para contar as notícias. " * 8) is False
 assert not belongs("Madrid news", "Olá, bom dia!") and not belongs("resultado jogo FC Porto", "What is 17 times 23?") and not belongs("query1", "Vai chover?")
 assert belongs("black holes", "Tell me about black holes")
 assert news_words("Me dê as top10 News hoje em LIsboa, Portugal.") == ["notícias LIsboa Portugal", "LIsboa Portugal"], news_words("Me dê as top10 News hoje em LIsboa, Portugal.")

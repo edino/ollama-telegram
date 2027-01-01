@@ -33,10 +33,9 @@ USER: %s"""
 
 def rules(text):
     """True: search. False: do not. None: the rules do not know."""
-    if NEVER.search(text):
+    if len(text) > 300 or NEVER.search(text):  # a pasted letter or log never goes to a search engine by itself
         return False
     return True if NEEDS.search(text) else None
-
 
 
 def follow_up(text, shown):
@@ -116,6 +115,6 @@ async def search(query, news=None):
                     for r in (await response.json())["results"][:10]:
                         age = " ".join(str(r.get("metadata") or (r.get("publishedDate") or "")[:10]).split())
                         found.setdefault(r["title"][:50], (r["title"], r["url"], age, " ".join((r.get("content") or "").split())[:300]))
-            except Exception:
-                logging.exception("SearXNG does not answer")
+            except Exception as error:
+                logging.warning("SearXNG does not answer: %s", type(error).__name__)  # not the address: it holds the question
     return list(found.values())[:10], news

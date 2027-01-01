@@ -717,7 +717,7 @@ async def handle_message(message: types.Message):
         or await is_mentioned_in_group_or_supergroup(message)
     )
 
-    if for_bot and user_text:
+    if for_bot and user_text and not message.photo:
 
         if user_text.lower().startswith("search "):
 
