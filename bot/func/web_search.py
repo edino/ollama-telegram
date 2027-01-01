@@ -20,6 +20,10 @@ NEVER = re.compile(r"^\s*(ol[áa]|oi|hi|hello|hey|bom dia|boa (tarde|noite)|good
 FILLER = re.compile(r"\b(top ?\d*|me d[êe]|give me|quais s[ãa]o|as|os|the|hoje|today'?s?|agora|principais|[úu]ltimas|latest|not[íi]cias?|news|headlines?|manchetes?"
                     r"|em|in|no|na|nos|nas|de|do|da|of|from|for|about|sobre|any|there|are|what|is|h[áa]|\d+)\b|[.,?!]", re.I)
 PORTUGUESE = re.compile(r"[ãõçáéíóúâêô]|\b(de|em|hoje|qual|quem|para|uma?)\b", re.I)
+# News about Portugal is written in Portuguese: in English "Lisbon" found one real hit and football (2027-01-01)
+PORTUGAL = re.compile(r"\b(lisbo[na]|o?porto|portugal|portuguese|braga|coimbra|aveiro|[ée]vora|set[úu]bal|sintra|cascais|almada|algarve|faro|madeira|azores|a[çc]ores)\b", re.I)
+IN_PORTUGUESE = {"lisbon": "Lisboa", "oporto": "Porto", "azores": "Açores", "portuguese": "Portugal"}
+TODAY = re.compile(r"\b(today|tonight|hoje|agora|right now)\b", re.I)
 ASK = """Today is %s. Write the web search for the last question, as JSON.
 Questions about facts, news, weather, prices, people, places, products or versions need a search. Greetings, thanks, maths, translations, rewriting a text and jokes do not.
 Examples:
@@ -51,8 +55,30 @@ def belongs(query, text):
     return bool(words(query) & words(text))
 
 
+def how_many(text):
+    """"top 3 news", "3 notícias": the number asked for, else 10, which is also the most."""
+    n = re.search(r"\btop ?(\d{1,2})\b|\b(\d{1,2}) (?:\w+ ){0,2}(?:news|not[íi]cias?|headlines?|manchetes?)", text, re.I)
+    return max(1, min(10, int(n[1] or n[2]))) if n else 10
+
+
+def best(results, query, count):
+    """The same story from three newspapers counts once; headlines that name the place come first."""
+    words = lambda t: {w for w in re.findall(r"\w{4,}", t.lower())}
+    place = PORTUGAL.search(query)
+    name = IN_PORTUGUESE.get(place[1].lower(), place[1]).lower() if place else ""
+    kept = []
+    for r in sorted(results, key=lambda r: 0 if name in r[0].lower() else 1 if name in r[3].lower() else 2):
+        w = words(r[0])
+        if all(len(w & words(k[0])) < 0.5 * max(1, min(len(w), len(words(k[0])))) for k in kept):
+            kept.append(r)
+    return kept[:count]
+
+
 def news_words(text):
     words = " ".join(FILLER.sub(" ", text).split())[:200]
+    if PORTUGAL.search(text):
+        words = PORTUGAL.sub(lambda m: IN_PORTUGUESE.get(m[0].lower(), m[0]), words)
+        return [words + " notícias hoje", words]
     first = ("notícias " if PORTUGUESE.search(text) else "news ") + words
     return [q for q in dict.fromkeys((first.strip(), words)) if q]
 
@@ -100,14 +126,15 @@ async def decide(text, model, ollama):
 async def search(query, news=None):
     """[(title, link, age, text)], newest news first when news is asked for. Empty when nothing was found or the search is down."""
     news = bool(NEWS.search(query)) if news is None else news
-    language = "pt-PT" if PORTUGUESE.search(query) else "en"
+    language = "pt-PT" if PORTUGUESE.search(query) or (news and PORTUGAL.search(query)) else "en"
+    count = how_many(query) if news else 10
     asked = [{"q": query[:200], "categories": "general"}]
     if news:
-        asked = [{"q": q, "categories": "news", "time_range": "week"} for q in news_words(query)] + asked
+        asked = [{"q": q, "categories": "news", "time_range": t} for t in (("day", "week") if TODAY.search(query) else ("week",)) for q in news_words(query)] + asked
     found = {}
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=25)) as session:
         for a in asked:
-            if a["categories"] == "general" and found:
+            if found and (a["categories"] == "general" or len(best(found.values(), query, count)) == count):
                 break
             try:
                 async with session.get(SEARXNG_URL, params={"format": "json", "language": language, **a}) as response:
@@ -117,4 +144,4 @@ async def search(query, news=None):
                         found.setdefault(r["title"][:50], (r["title"], r["url"], age, " ".join((r.get("content") or "").split())[:300]))
             except Exception as error:
                 logging.warning("SearXNG does not answer: %s", type(error).__name__)  # not the address: it holds the question
-    return list(found.values())[:10], news
+    return (best(found.values(), query, count) if news else list(found.values())[:10]), news
