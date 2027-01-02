@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import re
+import unicodedata
 
 import aiohttp
 
@@ -86,6 +87,16 @@ def portuguese(text):
     return not NEWS.search(text) and bool(PORTUGUESE.search(text))
 
 
+def plain(text):
+    """Small letters without accents: "Setubal" is "Setúbal"."""
+    return "".join(c for c in unicodedata.normalize("NFD", text.lower()) if not unicodedata.combining(c))
+
+
+def names(text, cities):
+    """Is one of the cities named, as a whole word? "Porto" is not "Portugal" and "Braga" is not "Bragança"."""
+    return any(re.search(r"\b" + re.escape(plain(c)) + r"\b", plain(text)) for c in cities)
+
+
 def on_topic(results, query):
     """Without the football in the news about something else. A city of Portugal must be named, and then nothing else counts.
     Other subjects are preferred: when no headline names them, all stay ("sports news" has no headline with "sports")."""
@@ -99,7 +110,7 @@ def on_topic(results, query):
             cities |= group
     subject = set(re.findall(r"\w{2,}", FILLER.sub(" ", query).lower())) - GENERIC - cities - country
     if cities:
-        results = [r for r in results if has(r, cities)]
+        results = [r for r in results if names(text(r), cities)]
     return ([r for r in results if has(r, subject)] or list(results)), cities
 
 
@@ -108,7 +119,7 @@ def best(results, query, count):
     results, cities = on_topic(results, query)
     # the place itself and small words are in many headlines
     words = lambda t: set(re.findall(r"\w{4,}", t.lower())) - cities - {"para", "como", "mais", "sobre", "após", "with", "from", "over", "after"}
-    named = lambda t: any(c in t.lower() for c in cities)
+    named = lambda t: names(t, cities)
     kept = []
     for r in sorted(results, key=lambda r: 0 if named(r[0]) else 1 if named(r[3]) else 2):
         w = words(r[0])
