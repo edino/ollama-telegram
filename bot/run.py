@@ -266,7 +266,7 @@ async def command_get_context_handler(message: Message) -> None:
             for msg in messages:
                 context += (
                     f"*{msg['role'].capitalize()}*: "
-                    f"{msg['content']}\n"
+                    f"{web_search.typed(msg['content'])}\n"
                 )
 
             # Telegram takes 4096 characters at most: cut at a line end or a space where there is one
